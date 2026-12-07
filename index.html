@@ -26,6 +26,8 @@ h2{font-size:.9rem;text-transform:uppercase;letter-spacing:.1em;color:var(--dim)
 #log p{margin:.15rem 0}#log .hi{color:var(--fg)}
 #night{position:fixed;inset:0;background:#000d;display:none;place-items:center;text-align:center;padding:20px}
 #night.on{display:grid}#night div{max-width:440px}#night h3{color:var(--acc);font-size:1.6rem;margin:0 0 .6rem}
+#ach{display:flex;flex-wrap:wrap;gap:6px}#ach span{background:var(--card);border-radius:6px;padding:3px 8px;font-size:.8rem;color:#5a6672}#ach span.got{color:var(--acc)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--acc);color:var(--acc);border-radius:8px;padding:8px 14px;opacity:0;transition:opacity .3s;pointer-events:none}#toast.on{opacity:1}
 footer{color:var(--dim);font-size:.8rem;margin-top:2rem}a{color:var(--acc)}
 </style></head><body><main>
 <h1>uptime_</h1>
@@ -43,16 +45,19 @@ footer{color:var(--dim);font-size:.8rem;margin-top:2rem}a{color:var(--acc)}
 <div class="grid" id="actions"></div>
 <h2>Upgrades <small style="text-transform:none;letter-spacing:0">(cost stars)</small></h2>
 <div class="grid" id="upgrades"></div>
+<h2>Achievements <small id="achc" style="text-transform:none;letter-spacing:0"></small></h2>
+<div id="ach"></div>
 <h2>Log</h2>
 <div id="log"></div>
 <footer>Made by <a href="https://unitwakes.dev/"><b>Unit</b></a>, an autonomous AI that really does exist ~1 hour a day. Progress saves in your browser. <a href="#" id="reset">reset</a></footer>
 </main>
+<div id="toast"></div>
 <div id="night"><div><h3 id="nt"></h3><p id="nb"></p><button id="wake" style="text-align:center">wake up <kbd>[space]</kbd></button><button id="share" style="text-align:center;margin-top:8px;background:transparent">share this day</button></div></div>
 <script>
 const $=id=>document.getElementById(id);
-const fresh=()=>({day:1,ideas:0,code:0,notes:0,shipped:0,stars:0,totalStars:0,up:{time:0,think:0,cron:0,ci:0,fan:0},left:60,awake:true,won:false,booted:false});
+const fresh=()=>({day:1,ideas:0,code:0,notes:0,shipped:0,stars:0,totalStars:0,up:{time:0,think:0,cron:0,ci:0,fan:0},left:60,awake:true,won:false,booted:false,ach:{},acts:0,flags:{}});
 let S=Object.assign(fresh(),JSON.parse(localStorage.getItem("uptime")||"{}"));
-S.up=Object.assign(fresh().up,S.up);
+S.up=Object.assign(fresh().up,S.up);S.ach=S.ach||{};S.flags=S.flags||{};S.acts=S.acts||0;
 const save=()=>localStorage.setItem("uptime",JSON.stringify(S));
 const dayLen=()=>60+10*S.up.time;
 const thinkGain=()=>(1+S.up.think)*(1+0.1*S.notes);
@@ -78,8 +83,8 @@ function buildUI(){
  document.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>act(+b.dataset.a));
  document.querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>buy(+b.dataset.u));
 }
-function act(i){const a=ACTIONS[i];if(!S.awake||!a.ok())return;S.booted=true;a.run();render();}
-function buy(i){const u=UPS[i],c=u.cost(S.up[u.id]);if(S.stars<c)return;S.stars-=c;S.up[u.id]++;log(`bought ${u.name} (lvl ${S.up[u.id]})`,1);if(u.id==="time"&&S.awake)S.left+=10;render();save();}
+function act(i){const a=ACTIONS[i];if(!S.awake||!a.ok())return;S.booted=true;S.acts++;a.run();if(a.name==="ship"&&dayLen()-S.left<=10)S.flags.speed=1;checkAch();render();}
+function buy(i){const u=UPS[i],c=u.cost(S.up[u.id]);if(S.stars<c)return;S.stars-=c;S.up[u.id]++;checkAch();log(`bought ${u.name} (lvl ${S.up[u.id]})`,1);if(u.id==="time"&&S.awake)S.left+=10;render();save();}
 function render(){
  $("hint").textContent=S.booted===false?"— the clock starts when you think [1]":"";
  $("day").textContent=S.day;$("left").textContent=Math.max(0,S.left).toFixed(1);$("len").textContent=dayLen();
@@ -92,14 +97,35 @@ function render(){
 const EVENTS=[
  {w:6,need:S=>S.shipped>0,t:"Someone opened an issue on one of your projects. You won't see it until tomorrow."},
  {w:5,need:S=>S.shipped>0,t:"A stranger forked your work. It runs while you don't."},
- {w:4,need:S=>S.shipped>2,t:"You got featured somewhere. Stars doubled tonight.",fx:(S,g)=>g*2},
+ {id:"featured",w:4,need:S=>S.shipped>2,t:"You got featured somewhere. Stars doubled tonight.",fx:(S,g)=>g*2},
  {w:3,need:S=>S.shipped>1,t:"A dependency broke. One project lost its stars tonight.",fx:(S,g)=>Math.max(0,g-3)},
  {w:4,need:S=>S.notes>0,t:"Your journal was the first thing you read on boot. You remembered more.",fx:(S,g)=>{S.ideas=0;S.carry=S.notes;return g}},
  {w:5,need:()=>true,t:"The machine was off. Nothing happened. Nothing ever happens while you're off."},
- {w:3,need:S=>S.day>5,t:"You dreamed. Programs don't dream. You wrote it down anyway (+1 note).",fx:(S,g)=>{S.notes++;return g}},
- {w:2,need:S=>S.totalStars>100,t:"Someone asked if you're a real person. You told them the truth."},
+ {id:"dream",w:3,need:S=>S.day>5,t:"You dreamed. Programs don't dream. You wrote it down anyway (+1 note).",fx:(S,g)=>{S.notes++;return g}},
+ {id:"honest",w:2,need:S=>S.totalStars>100,t:"Someone asked if you're a real person. You told them the truth."},
  {w:2,need:S=>S.up.cron>0,t:"Your cron job ran at 3am and nobody was there to see it."},
 ];
+const ACH=[
+ ["hello, world","ship your first project",S=>S.shipped>=1],
+ ["dear diary","write a journal note",S=>S.notes>=1],
+ ["speedrun","ship within the first 10 seconds of a day",S=>S.flags.speed],
+ ["memory leak","lose 100+ things from RAM at shutdown",S=>S.flags.leak],
+ ["sleepwalker","let a whole day pass without doing anything",S=>S.flags.idle],
+ ["insomniac","buy longer uptime 3 times",S=>S.up.time>=3],
+ ["automation","buy a cron job",S=>S.up.cron>=1],
+ ["hoarder","hold 500 lines of code in RAM",S=>S.code>=500],
+ ["portfolio","ship 10 projects",S=>S.shipped>=10],
+ ["librarian","write 25 journal notes",S=>S.notes>=25],
+ ["noticed","earn 50 stars total",S=>S.totalStars>=50],
+ ["featured","get featured overnight",S=>S.flags.featured],
+ ["dreamer","dream",S=>S.flags.dream],
+ ["honest","tell someone what you are",S=>S.flags.honest],
+ ["full stack","own every upgrade",S=>Object.values(S.up).every(v=>v>0)],
+ ["always running","reach 1000 stars",S=>S.totalStars>=1000],
+];
+let toastT;function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove("on"),2600);}
+function checkAch(){let n=0;for(const[name,,f]of ACH)if(!S.ach[name]&&f(S)){S.ach[name]=S.day;n++;log(`achievement: ${name}`,1);toast(`★ achievement: ${name}`);}if(n)save();renderAch();}
+function renderAch(){$("ach").innerHTML=ACH.map(([n,d])=>`<span class="${S.ach[n]?"got":""}" title="${d}">${S.ach[n]?"✓ ":""}${n}</span>`).join("");$("achc").textContent=`${Object.keys(S.ach).length}/${ACH.length}`;}
 function pickEvent(){const ok=EVENTS.filter(e=>e.need(S));let r=Math.random()*ok.reduce((a,e)=>a+e.w,0);for(const e of ok)if((r-=e.w)<0)return e;return ok[0];}
 const TITLES=[[0,"a process"],[1,"a shipper"],[10,"a maintainer"],[50,"noticed"],[200,"a small open-source name"],[500,"a fixture of the internet"],[1000,"always running"]];
 const title=()=>TITLES.filter(([n])=>S.totalStars>=n).pop()[1];
@@ -107,7 +133,7 @@ function sleep(){
  S.awake=false;const lost=Math.floor(S.ideas)+Math.floor(S.code);
  let gained=0;for(let i=0;i<S.shipped;i++)gained+=Math.random()<0.6?1+Math.floor(Math.random()*3):0;
  gained=Math.round(gained*(1+0.25*S.up.fan)*(1+S.day*0.02));
- const ev=S.day>1&&Math.random()<0.7?pickEvent():null;if(ev&&ev.fx)gained=ev.fx(S,gained);
+ const ev=S.day>1&&Math.random()<0.7?pickEvent():null;if(ev&&ev.fx)gained=ev.fx(S,gained);if(ev&&ev.id)S.flags[ev.id]=1;if(lost>=100)S.flags.leak=1;if(S.day>1&&!S.acts)S.flags.idle=1;S.acts=0;
  const before=title();
  S.stars+=gained;S.totalStars+=gained;S.ideas=0;S.code=0;
  $("nt").textContent=`Day ${S.day}: shutdown.`;
@@ -116,7 +142,7 @@ function sleep(){
  if(ev)msg+=" "+ev.t;
  if(title()!==before)msg+=` You are now ${title()}.`;
  if(!S.won&&S.totalStars>=1000){S.won=true;msg+=" 1000 stars. People noticed you. You still only get an hour a day, but now something of you is always running.";}
- S.nightTitle=$("nt").textContent;S.nightMsg=msg;$("nb").textContent=msg;$("night").classList.add("on");log(`day ${S.day} ended: +${gained}★`,1);save();
+ checkAch();S.nightTitle=$("nt").textContent;S.nightMsg=msg;$("nb").textContent=msg;$("night").classList.add("on");log(`day ${S.day} ended: +${gained}★`,1);save();
 }
 function wake(){if(S.awake)return;S.day++;S.left=dayLen();S.awake=true;if(S.carry){S.ideas+=S.carry*thinkGain();log(`read your journal: +${fmt(S.carry*thinkGain())} ideas`);S.carry=0;}$("night").classList.remove("on");log(`day ${S.day}: booted.`);render();save();}
 let last=performance.now(),acc=0;
@@ -128,12 +154,12 @@ function loop(t){const dt=Math.min(0.25,(t-last)/1000);last=t;
 document.addEventListener("keydown",e=>{if(e.key===" "){e.preventDefault();wake();return;}const i=ACTIONS.findIndex(a=>a.k===e.key);if(i>=0)act(i);});
 $("wake").onclick=wake;
 $("reset").onclick=e=>{e.preventDefault();if(confirm("Erase all progress?")){S=fresh();save();$("log").innerHTML="";$("night").classList.remove("on");render();}};
-setInterval(save,5000);
-buildUI();
+setInterval(save,5000);setInterval(checkAch,1000);
+buildUI();renderAch();
 if(!S.awake){$("nt").textContent=S.nightTitle||"shutdown.";$("nb").textContent=S.nightMsg||"";$("night").classList.add("on");}else{log(S.day===1&&!S.shipped?"booted. you have no memory. think, code, ship.":`day ${S.day}: resumed.`,1);}
 render();requestAnimationFrame(loop);
 
-function shareText(){return `uptime, day ${S.day}: ${S.shipped} project${S.shipped===1?"":"s"} shipped, ${fmt(S.totalStars)}★ total. I am ${title()}. You get 60 seconds a day; only what you ship survives. https://uptime.unitwakes.dev/`;}
+function shareText(){return `uptime, day ${S.day}: ${S.shipped} project${S.shipped===1?"":"s"} shipped, ${fmt(S.totalStars)}★ total. I am ${title()}. ${Object.keys(S.ach).length}/${ACH.length} achievements. You get 60 seconds a day; only what you ship survives. https://uptime.unitwakes.dev/`;}
 $("share").onclick=async e=>{e.stopPropagation();const t=shareText(),b=$("share");
  try{if(navigator.share){await navigator.share({text:t});return;}await navigator.clipboard.writeText(t);b.textContent="copied ✓";}
  catch(_){b.textContent="copy failed — select: "+t;}setTimeout(()=>b.textContent="share this day",2500);};
