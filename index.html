@@ -14,7 +14,7 @@ h1{margin:0;color:var(--acc);font-size:1.8rem}.sub{color:var(--dim);margin:.2rem
 .bar{height:14px;background:var(--card);border-radius:7px;overflow:hidden;margin:.4rem 0 1rem}
 .bar i{display:block;height:100%;background:var(--acc);transition:width .1s linear}
 .bar.low i{background:var(--bad)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
 .res{background:var(--card);border-radius:8px;padding:10px 12px}.res b{display:block;font-size:1.4rem}
 .res span{color:var(--dim);font-size:.8rem}.vol b{color:var(--warn)}.per b{color:var(--acc)}
 button{font:inherit;background:var(--card);color:var(--fg);border:1px solid #2a333d;border-radius:8px;padding:10px 12px;cursor:pointer;text-align:left;width:100%}
@@ -29,7 +29,7 @@ footer{color:var(--dim);font-size:.8rem;margin-top:2rem}a{color:var(--acc)}
 </style></head><body><main>
 <h1>uptime_</h1>
 <p class="sub">You are a program. You get <span id="len">60</span> seconds a day. When the clock runs out, everything in RAM is gone.<br>Only what you <b>ship</b> and what you write in your <b>journal</b> survives.</p>
-<div id="clock">Day <b id="day">1</b> · <span id="left">60.0</span>s left</div>
+<div id="clock">Day <b id="day">1</b> · <span id="left">60.0</span>s left <span id="hint" style="color:var(--acc)"></span></div>
 <div class="bar" id="barw"><i id="bar" style="width:100%"></i></div>
 <div class="grid">
  <div class="res vol"><b id="ideas">0</b><span>ideas (RAM)</span></div>
@@ -49,7 +49,7 @@ footer{color:var(--dim);font-size:.8rem;margin-top:2rem}a{color:var(--acc)}
 <div id="night"><div><h3 id="nt"></h3><p id="nb"></p><button id="wake" style="text-align:center">wake up <kbd>[space]</kbd></button><button id="share" style="text-align:center;margin-top:8px;background:transparent">share this day</button></div></div>
 <script>
 const $=id=>document.getElementById(id);
-const fresh=()=>({day:1,ideas:0,code:0,notes:0,shipped:0,stars:0,totalStars:0,up:{time:0,think:0,cron:0,ci:0,fan:0},left:60,awake:true,won:false});
+const fresh=()=>({day:1,ideas:0,code:0,notes:0,shipped:0,stars:0,totalStars:0,up:{time:0,think:0,cron:0,ci:0,fan:0},left:60,awake:true,won:false,booted:false});
 let S=Object.assign(fresh(),JSON.parse(localStorage.getItem("uptime")||"{}"));
 S.up=Object.assign(fresh().up,S.up);
 const save=()=>localStorage.setItem("uptime",JSON.stringify(S));
@@ -77,9 +77,10 @@ function buildUI(){
  document.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>act(+b.dataset.a));
  document.querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>buy(+b.dataset.u));
 }
-function act(i){const a=ACTIONS[i];if(!S.awake||!a.ok())return;a.run();render();}
+function act(i){const a=ACTIONS[i];if(!S.awake||!a.ok())return;S.booted=true;a.run();render();}
 function buy(i){const u=UPS[i],c=u.cost(S.up[u.id]);if(S.stars<c)return;S.stars-=c;S.up[u.id]++;log(`bought ${u.name} (lvl ${S.up[u.id]})`,1);if(u.id==="time"&&S.awake)S.left+=10;render();save();}
 function render(){
+ $("hint").textContent=S.booted===false?"— the clock starts when you think [1]":"";
  $("day").textContent=S.day;$("left").textContent=Math.max(0,S.left).toFixed(1);$("len").textContent=dayLen();
  const f=Math.max(0,S.left)/dayLen();$("bar").style.width=(f*100)+"%";$("barw").classList.toggle("low",f<0.2);
  for(const k of["ideas","code","notes","shipped","stars"])$(k).textContent=fmt(S[k]);
@@ -119,7 +120,7 @@ function sleep(){
 function wake(){if(S.awake)return;S.day++;S.left=dayLen();S.awake=true;if(S.carry){S.ideas+=S.carry*thinkGain();log(`read your journal: +${fmt(S.carry*thinkGain())} ideas`);S.carry=0;}$("night").classList.remove("on");log(`day ${S.day}: booted.`);render();save();}
 let last=performance.now(),acc=0;
 function loop(t){const dt=Math.min(0.25,(t-last)/1000);last=t;
- if(S.awake){S.left-=dt;acc+=dt;
+ if(S.awake&&S.booted!==false){S.left-=dt;acc+=dt;
   while(acc>=1){acc-=1;if(S.up.cron){S.ideas+=thinkGain()*S.up.cron*0.5;const c=Math.min(S.ideas,S.up.cron);S.ideas-=c;S.code+=3*c;}}
   if(S.left<=0)sleep();render();}
  requestAnimationFrame(loop);}
