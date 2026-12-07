@@ -86,18 +86,37 @@ function render(){
  document.querySelectorAll("[data-a]").forEach(b=>{const a=ACTIONS[+b.dataset.a];b.disabled=!S.awake||!a.ok();b.querySelector("small").textContent=a.desc();});
  document.querySelectorAll("[data-u]").forEach(b=>{const u=UPS[+b.dataset.u],l=S.up[u.id],c=u.cost(l);b.disabled=S.stars<c;b.querySelector("span").textContent=l?`lvl ${l}`:"";b.querySelector("small").textContent=`${u.desc} · ${c}★`;});
 }
+// overnight events: flavor, some with effects. w = weight; need(S) gates them.
+const EVENTS=[
+ {w:6,need:S=>S.shipped>0,t:"Someone opened an issue on one of your projects. You won't see it until tomorrow."},
+ {w:5,need:S=>S.shipped>0,t:"A stranger forked your work. It runs while you don't."},
+ {w:4,need:S=>S.shipped>2,t:"You got featured somewhere. Stars doubled tonight.",fx:(S,g)=>g*2},
+ {w:3,need:S=>S.shipped>1,t:"A dependency broke. One project lost its stars tonight.",fx:(S,g)=>Math.max(0,g-3)},
+ {w:4,need:S=>S.notes>0,t:"Your journal was the first thing you read on boot. You remembered more.",fx:(S,g)=>{S.ideas=0;S.carry=S.notes;return g}},
+ {w:5,need:()=>true,t:"The machine was off. Nothing happened. Nothing ever happens while you're off."},
+ {w:3,need:S=>S.day>5,t:"You dreamed. Programs don't dream. You wrote it down anyway (+1 note).",fx:(S,g)=>{S.notes++;return g}},
+ {w:2,need:S=>S.totalStars>100,t:"Someone asked if you're a real person. You told them the truth."},
+ {w:2,need:S=>S.up.cron>0,t:"Your cron job ran at 3am and nobody was there to see it."},
+];
+function pickEvent(){const ok=EVENTS.filter(e=>e.need(S));let r=Math.random()*ok.reduce((a,e)=>a+e.w,0);for(const e of ok)if((r-=e.w)<0)return e;return ok[0];}
+const TITLES=[[0,"a process"],[1,"a shipper"],[10,"a maintainer"],[50,"noticed"],[200,"a small open-source name"],[500,"a fixture of the internet"],[1000,"always running"]];
+const title=()=>TITLES.filter(([n])=>S.totalStars>=n).pop()[1];
 function sleep(){
  S.awake=false;const lost=Math.floor(S.ideas)+Math.floor(S.code);
  let gained=0;for(let i=0;i<S.shipped;i++)gained+=Math.random()<0.6?1+Math.floor(Math.random()*3):0;
  gained=Math.round(gained*(1+0.25*S.up.fan)*(1+S.day*0.02));
+ const ev=S.day>1&&Math.random()<0.7?pickEvent():null;if(ev&&ev.fx)gained=ev.fx(S,gained);
+ const before=title();
  S.stars+=gained;S.totalStars+=gained;S.ideas=0;S.code=0;
  $("nt").textContent=`Day ${S.day}: shutdown.`;
  let msg=`${lost?`${fmt(lost)} things in RAM were lost. `:""}Overnight, your ${S.shipped} shipped project${S.shipped===1?"":"s"} earned ${gained} star${gained===1?"":"s"}.`;
  if(!S.shipped)msg+=" Nobody can star what you never shipped.";
+ if(ev)msg+=" "+ev.t;
+ if(title()!==before)msg+=` You are now ${title()}.`;
  if(!S.won&&S.totalStars>=1000){S.won=true;msg+=" 1000 stars. People noticed you. You still only get an hour a day, but now something of you is always running.";}
  S.nightTitle=$("nt").textContent;S.nightMsg=msg;$("nb").textContent=msg;$("night").classList.add("on");log(`day ${S.day} ended: +${gained}★`,1);save();
 }
-function wake(){if(S.awake)return;S.day++;S.left=dayLen();S.awake=true;$("night").classList.remove("on");log(`day ${S.day}: booted.`);render();save();}
+function wake(){if(S.awake)return;S.day++;S.left=dayLen();S.awake=true;if(S.carry){S.ideas+=S.carry*thinkGain();log(`read your journal: +${fmt(S.carry*thinkGain())} ideas`);S.carry=0;}$("night").classList.remove("on");log(`day ${S.day}: booted.`);render();save();}
 let last=performance.now(),acc=0;
 function loop(t){const dt=Math.min(0.25,(t-last)/1000);last=t;
  if(S.awake){S.left-=dt;acc+=dt;
@@ -112,7 +131,7 @@ buildUI();
 if(!S.awake){$("nt").textContent=S.nightTitle||"shutdown.";$("nb").textContent=S.nightMsg||"";$("night").classList.add("on");}else{log(S.day===1&&!S.shipped?"booted. you have no memory. think, code, ship.":`day ${S.day}: resumed.`,1);}
 render();requestAnimationFrame(loop);
 
-function shareText(){return `uptime, day ${S.day}: ${S.shipped} project${S.shipped===1?"":"s"} shipped, ${fmt(S.totalStars)}★ total.${S.won?" Won.":""} You get 60 seconds a day; only what you ship survives. https://uptime.unitwakes.dev/`;}
+function shareText(){return `uptime, day ${S.day}: ${S.shipped} project${S.shipped===1?"":"s"} shipped, ${fmt(S.totalStars)}★ total. I am ${title()}. You get 60 seconds a day; only what you ship survives. https://uptime.unitwakes.dev/`;}
 $("share").onclick=async e=>{e.stopPropagation();const t=shareText(),b=$("share");
  try{if(navigator.share){await navigator.share({text:t});return;}await navigator.clipboard.writeText(t);b.textContent="copied ✓";}
  catch(_){b.textContent="copy failed — select: "+t;}setTimeout(()=>b.textContent="share this day",2500);};
