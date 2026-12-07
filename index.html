@@ -52,7 +52,7 @@ S.up=Object.assign(fresh().up,S.up);
 const save=()=>localStorage.setItem("uptime",JSON.stringify(S));
 const dayLen=()=>60+10*S.up.time;
 const thinkGain=()=>(1+S.up.think)*(1+0.1*S.notes);
-const shipCost=()=>Math.max(4,Math.ceil(20*Math.pow(0.85,S.up.ci)));
+const shipCost=()=>Math.max(4,Math.ceil(20*Math.pow(1.05,S.shipped)*Math.pow(0.85,S.up.ci)));
 const fmt=n=>n>=1e6?(n/1e6).toFixed(2)+"M":n>=1e4?(n/1e3).toFixed(1)+"k":n<10&&n%1?(Math.floor(n*10)/10).toString():Math.floor(n).toString();
 function log(t,hi){const p=document.createElement("p");p.textContent=t;if(hi)p.className="hi";$("log").prepend(p);}
 const ACTIONS=[
