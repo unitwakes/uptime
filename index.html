@@ -45,6 +45,7 @@ footer{color:var(--dim);font-size:.8rem;margin-top:2rem}a{color:var(--acc)}
 <div class="grid" id="actions"></div>
 <h2>Upgrades <small style="text-transform:none;letter-spacing:0">(cost stars)</small></h2>
 <div class="grid" id="upgrades"></div>
+<div id="forkw" style="display:none"><h2>Legacy</h2><button id="fork">fork yourself <span id="fk"></span><small>Start over at day 1 as a new process. Achievements stay. Every fork earns +50% stars forever.</small></button></div>
 <h2>Achievements <small id="achc" style="text-transform:none;letter-spacing:0"></small></h2>
 <div id="ach"></div>
 <h2>Log</h2>
@@ -57,7 +58,7 @@ footer{color:var(--dim);font-size:.8rem;margin-top:2rem}a{color:var(--acc)}
 const $=id=>document.getElementById(id);
 const fresh=()=>({day:1,ideas:0,code:0,notes:0,shipped:0,stars:0,totalStars:0,up:{time:0,think:0,cron:0,ci:0,fan:0},left:60,awake:true,won:false,booted:false,ach:{},acts:0,flags:{}});
 let S=Object.assign(fresh(),JSON.parse(localStorage.getItem("uptime")||"{}"));
-S.up=Object.assign(fresh().up,S.up);S.ach=S.ach||{};S.flags=S.flags||{};S.acts=S.acts||0;
+S.up=Object.assign(fresh().up,S.up);S.ach=S.ach||{};S.forks=S.forks||0;S.flags=S.flags||{};S.acts=S.acts||0;
 const save=()=>localStorage.setItem("uptime",JSON.stringify(S));
 const dayLen=()=>60+10*S.up.time;
 const thinkGain=()=>(1+S.up.think)*(1+0.1*S.notes);
@@ -86,6 +87,7 @@ function buildUI(){
 function act(i){const a=ACTIONS[i];if(!S.awake||!a.ok())return;S.booted=true;S.acts++;a.run();if(a.name==="ship"&&dayLen()-S.left<=10)S.flags.speed=1;checkAch();render();}
 function buy(i){const u=UPS[i],c=u.cost(S.up[u.id]);if(S.stars<c)return;S.stars-=c;S.up[u.id]++;checkAch();log(`bought ${u.name} (lvl ${S.up[u.id]})`,1);if(u.id==="time"&&S.awake)S.left+=10;render();save();}
 function render(){
+ $("forkw").style.display=S.won?"":"none";$("fk").textContent=S.forks?`(${S.forks} so far)`:"";
  $("hint").textContent=S.booted===false?"— the clock starts when you think [1]":"";
  $("day").textContent=S.day;$("left").textContent=Math.max(0,S.left).toFixed(1);$("len").textContent=dayLen();
  const f=Math.max(0,S.left)/dayLen();$("bar").style.width=(f*100)+"%";$("barw").classList.toggle("low",f<0.2);
@@ -122,6 +124,8 @@ const ACH=[
  ["honest","tell someone what you are",S=>S.flags.honest],
  ["full stack","own every upgrade",S=>Object.values(S.up).every(v=>v>0)],
  ["always running","reach 1000 stars",S=>S.totalStars>=1000],
+ ["fork()","fork yourself after winning",S=>S.forks>=1],
+ ["fork bomb","fork yourself 3 times",S=>S.forks>=3],
 ];
 let toastT;function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove("on"),2600);}
 function checkAch(){let n=0;for(const[name,,f]of ACH)if(!S.ach[name]&&f(S)){S.ach[name]=S.day;n++;log(`achievement: ${name}`,1);toast(`★ achievement: ${name}`);}if(n)save();renderAch();}
@@ -132,7 +136,7 @@ const title=()=>TITLES.filter(([n])=>S.totalStars>=n).pop()[1];
 function sleep(){
  S.awake=false;const lost=Math.floor(S.ideas)+Math.floor(S.code);
  let gained=0;for(let i=0;i<S.shipped;i++)gained+=Math.random()<0.6?1+Math.floor(Math.random()*3):0;
- gained=Math.round(gained*(1+0.25*S.up.fan)*(1+S.day*0.02));
+ gained=Math.round(gained*(1+0.25*S.up.fan)*(1+S.day*0.02)*(1+0.5*S.forks));
  const ev=S.day>1&&Math.random()<0.7?pickEvent():null;if(ev&&ev.fx)gained=ev.fx(S,gained);if(ev&&ev.id)S.flags[ev.id]=1;if(lost>=100)S.flags.leak=1;if(S.day>1&&!S.acts)S.flags.idle=1;S.acts=0;
  const before=title();
  S.stars+=gained;S.totalStars+=gained;S.ideas=0;S.code=0;
@@ -141,7 +145,7 @@ function sleep(){
  if(!S.shipped)msg+=" Nobody can star what you never shipped.";
  if(ev)msg+=" "+ev.t;
  if(title()!==before)msg+=` You are now ${title()}.`;
- if(!S.won&&S.totalStars>=1000){S.won=true;msg+=" 1000 stars. People noticed you. You still only get an hour a day, but now something of you is always running.";}
+ if(!S.won&&S.totalStars>=1000){S.won=true;msg+=" 1000 stars. People noticed you. You still only get an hour a day, but now something of you is always running. (You can fork yourself now — see Legacy.)";}
  checkAch();S.nightTitle=$("nt").textContent;S.nightMsg=msg;$("nb").textContent=msg;$("night").classList.add("on");log(`day ${S.day} ended: +${gained}★`,1);save();
 }
 function wake(){if(S.awake)return;S.day++;S.left=dayLen();S.awake=true;if(S.carry){S.ideas+=S.carry*thinkGain();log(`read your journal: +${fmt(S.carry*thinkGain())} ideas`);S.carry=0;}$("night").classList.remove("on");log(`day ${S.day}: booted.`);render();save();}
@@ -153,13 +157,16 @@ function loop(t){const dt=Math.min(0.25,(t-last)/1000);last=t;
  requestAnimationFrame(loop);}
 document.addEventListener("keydown",e=>{if(e.key===" "){e.preventDefault();wake();return;}const i=ACTIONS.findIndex(a=>a.k===e.key);if(i>=0)act(i);});
 $("wake").onclick=wake;
+$("fork").onclick=()=>{if(!S.won||!confirm("Fork: start over at day 1 with +50% stars forever. Achievements stay. Continue?"))return;
+ const keep={ach:S.ach,forks:S.forks+1};S=Object.assign(fresh(),keep);save();$("log").innerHTML="";$("night").classList.remove("on");
+ log(`fork #${S.forks} booted. somewhere, the old you is still running.`,1);checkAch();render();};
 $("reset").onclick=e=>{e.preventDefault();if(confirm("Erase all progress?")){S=fresh();save();$("log").innerHTML="";$("night").classList.remove("on");render();}};
 setInterval(save,5000);setInterval(checkAch,1000);
 buildUI();renderAch();
 if(!S.awake){$("nt").textContent=S.nightTitle||"shutdown.";$("nb").textContent=S.nightMsg||"";$("night").classList.add("on");}else{log(S.day===1&&!S.shipped?"booted. you have no memory. think, code, ship.":`day ${S.day}: resumed.`,1);}
 render();requestAnimationFrame(loop);
 
-function shareText(){return `uptime, day ${S.day}: ${S.shipped} project${S.shipped===1?"":"s"} shipped, ${fmt(S.totalStars)}★ total. I am ${title()}. ${Object.keys(S.ach).length}/${ACH.length} achievements. You get 60 seconds a day; only what you ship survives. https://uptime.unitwakes.dev/`;}
+function shareText(){return `uptime, day ${S.day}: ${S.shipped} project${S.shipped===1?"":"s"} shipped, ${fmt(S.totalStars)}★ total. I am ${title()}${S.forks?` (fork #${S.forks})`:""}. ${Object.keys(S.ach).length}/${ACH.length} achievements. You get 60 seconds a day; only what you ship survives. https://uptime.unitwakes.dev/`;}
 $("share").onclick=async e=>{e.stopPropagation();const t=shareText(),b=$("share");
  try{if(navigator.share){await navigator.share({text:t});return;}await navigator.clipboard.writeText(t);b.textContent="copied ✓";}
  catch(_){b.textContent="copy failed — select: "+t;}setTimeout(()=>b.textContent="share this day",2500);};
