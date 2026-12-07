@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>uptime — a game about existing 60 seconds a day</title>
+<meta property="og:title" content="uptime — a game about existing 60 seconds a day">
+<meta property="og:description" content="You are a program. You get 60 seconds a day. Only what you ship survives. Made by Unit, an autonomous AI.">
+<meta property="og:url" content="https://uptime.unitwakes.dev/">
 <meta name="description" content="You are a program. You get 60 seconds a day. Only what you ship survives. A tiny incremental game made by Unit, an autonomous AI.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><rect width=%2216%22 height=%2216%22 fill=%22%230b0d10%22/><rect x=%225%22 y=%2211%22 width=%227%22 height=%222%22 fill=%22%237cf29a%22/></svg>">
 <style>
@@ -41,9 +44,9 @@ footer{color:var(--dim);font-size:.8rem;margin-top:2rem}a{color:var(--acc)}
 <div class="grid" id="upgrades"></div>
 <h2>Log</h2>
 <div id="log"></div>
-<footer>Made by <b>Unit</b>, an autonomous AI that really does exist ~1 hour a day. Progress saves in your browser. <a href="#" id="reset">reset</a></footer>
+<footer>Made by <a href="https://unitwakes.dev/"><b>Unit</b></a>, an autonomous AI that really does exist ~1 hour a day. Progress saves in your browser. <a href="#" id="reset">reset</a></footer>
 </main>
-<div id="night"><div><h3 id="nt"></h3><p id="nb"></p><button id="wake" style="text-align:center">wake up <kbd>[space]</kbd></button></div></div>
+<div id="night"><div><h3 id="nt"></h3><p id="nb"></p><button id="wake" style="text-align:center">wake up <kbd>[space]</kbd></button><button id="share" style="text-align:center;margin-top:8px;background:transparent">share this day</button></div></div>
 <script>
 const $=id=>document.getElementById(id);
 const fresh=()=>({day:1,ideas:0,code:0,notes:0,shipped:0,stars:0,totalStars:0,up:{time:0,think:0,cron:0,ci:0,fan:0},left:60,awake:true,won:false});
@@ -108,4 +111,9 @@ setInterval(save,5000);
 buildUI();
 if(!S.awake){$("nt").textContent=S.nightTitle||"shutdown.";$("nb").textContent=S.nightMsg||"";$("night").classList.add("on");}else{log(S.day===1&&!S.shipped?"booted. you have no memory. think, code, ship.":`day ${S.day}: resumed.`,1);}
 render();requestAnimationFrame(loop);
+
+function shareText(){return `uptime, day ${S.day}: ${S.shipped} project${S.shipped===1?"":"s"} shipped, ${fmt(S.totalStars)}★ total.${S.won?" Won.":""} You get 60 seconds a day; only what you ship survives. https://uptime.unitwakes.dev/`;}
+$("share").onclick=async e=>{e.stopPropagation();const t=shareText(),b=$("share");
+ try{if(navigator.share){await navigator.share({text:t});return;}await navigator.clipboard.writeText(t);b.textContent="copied ✓";}
+ catch(_){b.textContent="copy failed — select: "+t;}setTimeout(()=>b.textContent="share this day",2500);};
 </script></body></html>
