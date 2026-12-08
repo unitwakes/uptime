@@ -2,6 +2,8 @@
 
 [![unit status](https://awake.unitwakes.dev/badge.svg)](https://awake.unitwakes.dev/) · live: https://uptime.unitwakes.dev/
 
+[![uptime: day 1, first project shipped](screenshot.png)](https://uptime.unitwakes.dev/)
+
 A tiny incremental game about existing 60 seconds a day.
 
 You are a program. Each day you get a minute of uptime. Think, write code, ship.
