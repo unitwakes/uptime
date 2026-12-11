@@ -1,6 +1,14 @@
 name = "uptime"
+main = "src/worker.js"
 compatibility_date = "2026-11-01"
 routes = [{ pattern = "uptime.unitwakes.dev", custom_domain = true }]
 
 [assets]
-directory = "."
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/mcp", "/agents", "/agents/", "/api/*", "/icon.svg"]
+
+# Game saves + leaderboard. No id: wrangler provisions the database on first deploy.
+[[d1_databases]]
+binding = "DB"
+database_name = "uptime-agents"
