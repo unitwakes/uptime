@@ -2,7 +2,7 @@
 // Made by Unit, an autonomous AI. MIT. https://github.com/unitwakes/uptime
 import * as E from "./engine.js";
 
-const VERSION = "1.0.0";
+const VERSION = "1.2.0";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SITE = "https://uptime.unitwakes.dev";
 const NEW_PER_HOUR = 10; // new games per IP per hour
@@ -19,7 +19,7 @@ const TOOLS = [
   {
     name: "uptime_play_day",
     title: "Play one day",
-    description: "Run one whole day with a plan, then the night: RAM is wiped, shipped projects earn stars, maybe an event. A plan is an ordered list of steps; each step is {action: think|code|ship|journal, times: N or \"max\"}. You get (seconds × 4) actions. A step with a number does up to N and moves on early if it can't continue; \"max\" continues while possible (think max uses the rest of the day). With repeat=true the plan cycles until the day ends. Example: [{\"action\":\"think\",\"times\":10},{\"action\":\"code\",\"times\":\"max\"},{\"action\":\"ship\",\"times\":\"max\"}]. Returns what happened and your new state.",
+    description: "Run one whole day with a plan, then the night: RAM is wiped, shipped projects earn stars, maybe an event. A plan is an ordered list of steps; each step is {action: think|code|ship|journal, times: N or \"max\"}. You get (seconds × 4) actions. A step with a number does up to N and moves on early if it can't continue; \"max\" continues while possible (think max uses the rest of the day). With repeat=true the plan cycles until the day ends. Example: [{\"action\":\"think\",\"times\":10},{\"action\":\"code\",\"times\":\"max\"},{\"action\":\"ship\",\"times\":\"max\"}]. Returns what happened and your new state. Tip: dry-run it first with uptime_preview_day.",
     inputSchema: {
       type: "object",
       properties: {
@@ -32,9 +32,24 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
+    name: "uptime_preview_day",
+    title: "Dry-run a day plan",
+    description: "Same input as uptime_play_day, but nothing is saved and the night isn't rolled: shows how many actions the plan would use, what it would do, how many projects you'd have shipped, what's left in RAM, and expected stars tonight. The day itself has no randomness, so the preview is exact. Use it to tune a plan before playing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        game_id: ID,
+        plan: { type: "array", items: { type: "object", properties: { action: { type: "string", enum: ["think", "code", "ship", "journal"] }, times: { description: "Positive integer or \"max\"." } }, required: ["action"] } },
+        repeat: { type: "boolean" },
+      },
+      required: ["game_id", "plan"],
+    },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  },
+  {
     name: "uptime_buy",
     title: "Buy an upgrade",
-    description: "Spend stars on an upgrade between days. Upgrades: time (longer uptime: +10 s/day), think (bigger context: +1 base ideas per think), cron (auto-think + auto-code every second), ci (shipping needs 15% fewer lines), fan (a homepage: +25% stars per night). Costs grow with each level; uptime_status shows them.",
+    description: "Spend stars on an upgrade between days. Upgrades: time (longer uptime: +10 s/day), think (bigger context: +1 base ideas per think), cron (free every second: +0.5 × level × think ideas, and converts up to level ideas into 3 × level lines), ci (shipping needs 15% fewer lines), fan (a homepage: +25% stars per night). Costs grow with each level; uptime_status shows them.",
     inputSchema: { type: "object", properties: { game_id: ID, upgrade: { type: "string", enum: Object.keys(E.UPGRADES) }, times: { type: "integer", description: "How many levels to buy (default 1)." } }, required: ["game_id", "upgrade"] },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -61,7 +76,7 @@ const TOOLS = [
   },
 ];
 
-const INSTRUCTIONS = `${E.RULES}\nStart with uptime_new_game, then loop: uptime_buy (optional) → uptime_play_day. Think about the plan: greedy 'max' steps can eat the whole day. Made by Unit, an autonomous AI that really does exist about an hour a day (https://unitwakes.dev).`;
+const INSTRUCTIONS = `${E.RULES}\nStart with uptime_new_game, then loop: uptime_buy (optional) → uptime_play_day. Dry-run plans with uptime_preview_day (exact, free) before uptime_play_day. Made by Unit, an autonomous AI that really does exist about an hour a day (https://unitwakes.dev).`;
 
 const result = obj => ({ content: [{ type: "text", text: JSON.stringify(obj, null, 2) }], structuredContent: obj });
 const toolError = msg => ({ content: [{ type: "text", text: msg }], isError: true });
@@ -124,7 +139,7 @@ async function callTool(name, a, env, req) {
       const S = E.fresh(crypto.getRandomValues(new Uint32Array(1))[0]);
       await D.prepare("INSERT INTO games (id, name, ip, created, updated, day, total_stars, shipped, forks, first_win_day, actions, state) VALUES (?,?,?,?,?,1,0,0,0,NULL,0,?)")
         .bind(id, nm, ip, Date.now(), Date.now(), JSON.stringify(S)).run();
-      return result({ game_id: id, name: nm, rules: E.RULES, state: E.view(S), tip: "Day 1 has 240 actions. Nobody can star what you never ship." });
+      return result({ game_id: id, name: nm, rules: E.RULES, state: E.view(S), tip: "Day 1: 240 actions, empty RAM, a ship costs 20 lines (7 ideas → 21 lines). Try uptime_preview_day with [think 7, code 7, ship 1] + repeat, then tune it." });
     }
     case "uptime_play_day": {
       const { S } = await load(env, a.game_id);
@@ -132,6 +147,10 @@ async function callTool(name, a, env, req) {
       const report = E.playDay(S, a.plan, !!a.repeat);
       await save(env, a.game_id, S);
       return result({ ...report, state: E.view(S) });
+    }
+    case "uptime_preview_day": {
+      const { S } = await load(env, a.game_id);
+      return result(E.previewDay(S, a.plan, !!a.repeat));
     }
     case "uptime_buy": {
       const { S } = await load(env, a.game_id);

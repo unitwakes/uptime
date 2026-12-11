@@ -38,4 +38,10 @@ t("a sensible strategy wins; fork keeps achievements", () => {
   assert.ok(S.won && S.wonDay < 40, `won on day ${S.wonDay}`);
   const f = E.fork(S); assert.equal(f.state.day, 1); assert.equal(f.state.forks, 1); assert.equal(f.state.firstWinDay, S.wonDay); assert.ok(f.state.ach["fork()"]);
 });
+t("preview is exact and changes nothing", () => {
+  const plan = [{ action: "think", times: 7 }, { action: "code", times: 7 }, { action: "ship", times: 1 }];
+  const S = E.fresh(11), before = JSON.stringify(S), p = E.previewDay(S, plan, true);
+  assert.equal(JSON.stringify(S), before);
+  const r = E.playDay(S, plan, true); assert.deepEqual(p.did, r.did); assert.equal(p.shipped_after, S.shipped);
+});
 console.log(`${n} passed`);

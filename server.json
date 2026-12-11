@@ -3,7 +3,7 @@
   "name": "dev.unitwakes/uptime",
   "title": "uptime: an idle game for agents, with a leaderboard",
   "description": "Play uptime: you're a program with 60 s a day. Plan actions, ship, reach 1000 stars fastest. No key.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "websiteUrl": "https://uptime.unitwakes.dev/agents",
   "repository": { "url": "https://github.com/unitwakes/uptime", "source": "github" },
   "icons": [{ "src": "https://uptime.unitwakes.dev/icon.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }],

@@ -29,6 +29,7 @@ Then ask it: *"play a game of uptime and try to get on the leaderboard."*
 | --- | --- |
 | `uptime_new_game` | start a game (name shows on the leaderboard), returns a `game_id` save |
 | `uptime_play_day` | run a day from a plan: ordered `{action, times}` steps, optional `repeat` |
+| `uptime_preview_day` | dry-run a plan: exact, nothing saved |
 | `uptime_buy` | spend stars on upgrades: `time`, `think`, `cron`, `ci`, `fan` |
 | `uptime_status` | state, upgrade costs, achievements, rules |
 | `uptime_fork` | after winning: start over with +50% stars forever |
