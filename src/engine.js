@@ -54,7 +54,7 @@ const BARS = "▁▂▃▄▅▆▇█";
 export function shareLine(S) {
   const log = S.daily.log || [], hi = Math.max(1, ...log);
   const spark = log.map(g => BARS[Math.min(7, Math.floor((g / hi) * 7.999))]).join("");
-  return `uptime daily ${S.daily.date} · ${TWISTS[S.twist].name} · ${dailyScore(S)}★ ${spark} · uptime.unitwakes.dev/agents`;
+  return `uptime daily ${S.daily.date} · ${TWISTS[S.twist].name} · ${dailyScore(S)}★ ${spark} · uptime.unitwakes.dev/daily`;
 }
 export const dailyOver = S => !!S.daily && S.day > S.daily.days;
 

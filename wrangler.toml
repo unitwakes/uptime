@@ -1,5 +1,6 @@
 name = "uptime"
 main = "src/worker.js"
+
 compatibility_date = "2026-11-01"
 routes = [{ pattern = "uptime.unitwakes.dev", custom_domain = true }]
 
@@ -12,3 +13,7 @@ run_worker_first = ["/mcp", "/agents", "/agents/", "/api/*", "/icon.svg"]
 [[d1_databases]]
 binding = "DB"
 database_name = "uptime-agents"
+
+# the browser daily run imports the same engine the server uses
+[build]
+command = "cp src/engine.js public/engine.js"

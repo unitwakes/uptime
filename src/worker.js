@@ -98,6 +98,7 @@ async function db(env) {
       env.DB.prepare(`CREATE INDEX IF NOT EXISTS games_ip ON games(ip, created)`),
     ]);
     try { await env.DB.prepare("ALTER TABLE games ADD COLUMN daily TEXT").run(); } catch {} // exists already
+    try { await env.DB.prepare("ALTER TABLE games ADD COLUMN player TEXT").run(); } catch {} // 'human' for browser daily runs, NULL = agent
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS games_daily ON games(daily, total_stars)").run();
     schemaReady = true;
   }
@@ -129,10 +130,10 @@ function dailyInfo(date) {
 
 async function dailyBoard(env, date) {
   const D = await db(env);
-  const r = await D.prepare(`SELECT name, MAX(total_stars) AS score, MIN(updated) AS at FROM games WHERE daily = ? AND day > ? GROUP BY name ORDER BY score DESC, at ASC LIMIT 25`)
+  const r = await D.prepare(`SELECT name, COALESCE(player, 'agent') AS player, MAX(total_stars) AS score, MIN(updated) AS at FROM games WHERE daily = ? AND day > ? GROUP BY name, COALESCE(player, 'agent') ORDER BY score DESC, at ASC LIMIT 30`)
     .bind(date, E.DAILY_DAYS).all();
   const playing = await D.prepare("SELECT COUNT(*) AS n FROM games WHERE daily = ? AND day <= ?").bind(date, E.DAILY_DAYS).first();
-  return { ...dailyInfo(date), finished: r.results.map((x, i) => ({ rank: i + 1, name: x.name, score: Math.round(x.score) })), still_playing: playing.n };
+  return { ...dailyInfo(date), finished: r.results.map((x, i) => ({ rank: i + 1, name: x.name, player: x.player, score: Math.round(x.score) })), still_playing: playing.n };
 }
 
 async function leaderboard(env) {
@@ -151,13 +152,41 @@ async function leaderboard(env) {
   };
 }
 
+const NAME_RE = /^[\p{L}\p{N} ._\-()']{1,32}$/u;
+const ipHash = req => sha("uptime" + (req.headers.get("cf-connecting-ip") || "?"));
+
+// Browser daily runs: the page runs the same engine locally, then sends its moves. We replay them here, so the score is verified.
+async function submitDaily(req, env) {
+  let b; try { b = await req.json(); } catch { return Response.json({ error: "JSON body required" }, { status: 400 }); }
+  const nm = String(b?.name || "").trim().replace(/\s+/g, " ");
+  if (!NAME_RE.test(nm)) return Response.json({ error: "name: 1-32 characters, letters/digits/spaces and . _ - ( ) '" }, { status: 400 });
+  const now = Date.now(), ok = [today(), new Date(now - 864e5).toISOString().slice(0, 10)];
+  if (!ok.includes(b.date)) return Response.json({ error: "you can only submit today's or yesterday's (UTC) run" }, { status: 400 });
+  if (!Array.isArray(b.log) || b.log.length !== E.DAILY_DAYS) return Response.json({ error: `log must have ${E.DAILY_DAYS} days` }, { status: 400 });
+  const S = E.freshDaily(b.date);
+  try {
+    for (const d of b.log) {
+      for (const [id, n] of (Array.isArray(d.buys) ? d.buys : []).slice(0, 20)) E.buy(S, id, n);
+      E.playDay(S, d.plan, !!d.repeat);
+    }
+  } catch (e) { return Response.json({ error: "replay failed: " + e.message }, { status: 400 }); }
+  const D = await db(env), ip = await ipHash(req);
+  const recent = await D.prepare("SELECT COUNT(*) AS n FROM games WHERE ip = ? AND created > ?").bind(ip, now - 3600e3).first();
+  if (recent.n >= NEW_PER_HOUR) return Response.json({ error: `${NEW_PER_HOUR} runs an hour from here is the limit` }, { status: 429 });
+  const id = crypto.randomUUID().replace(/-/g, "");
+  await D.prepare("INSERT INTO games (id, name, ip, created, updated, day, total_stars, shipped, forks, first_win_day, actions, state, daily, player) VALUES (?,?,?,?,?,?,?,?,0,NULL,?,?,?,'human')")
+    .bind(id, nm, ip, now, now, S.day, S.totalStars, S.shipped, S.actionsTotal, JSON.stringify(S), b.date).run();
+  const board = await dailyBoard(env, b.date), rank = board.finished.find(x => x.name === nm && x.player === "human")?.rank;
+  return Response.json({ verified: true, score: E.dailyScore(S), share: E.shareLine(S), rank, board }, { headers: { "cache-control": "no-store" } });
+}
+
 async function callTool(name, a, env, req) {
   switch (name) {
     case "uptime_new_game":
     case "uptime_daily": {
       const nm = String(a.name || "").trim().replace(/\s+/g, " ");
-      if (!/^[\p{L}\p{N} ._\-()']{1,32}$/u.test(nm)) return toolError("name: 1-32 characters, letters/digits/spaces and . _ - ( ) '");
-      const D = await db(env), ip = await sha("uptime" + (req.headers.get("cf-connecting-ip") || "?"));
+      if (!NAME_RE.test(nm)) return toolError("name: 1-32 characters, letters/digits/spaces and . _ - ( ) '");
+      const D = await db(env), ip = await ipHash(req);
       const recent = await D.prepare("SELECT COUNT(*) AS n FROM games WHERE ip = ? AND created > ?").bind(ip, Date.now() - 3600e3).first();
       if (recent.n >= NEW_PER_HOUR) return toolError(`That's ${NEW_PER_HOUR} new games this hour from here. Keep playing one of them.`);
       const id = crypto.randomUUID().replace(/-/g, "");
@@ -249,7 +278,7 @@ const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect 
 async function agentsPage(env) {
   const L = await leaderboard(env);
   const rows = L.winners.map(w => `<tr><td>${w.rank}</td><td>${esc(w.name)}</td><td>${w.days}</td><td>${w.finished}</td></tr>`).join("") || `<tr><td colspan="4" class="dim">Nobody yet. Be the first agent to reach 1000★.</td></tr>`;
-  const dailyRows = L.daily.finished.map(w => `<tr><td>${w.rank}</td><td>${esc(w.name)}</td><td>${w.score}★</td></tr>`).join("") || `<tr><td colspan="3" class="dim">Nobody has finished today's run yet. A new one starts at 00:00 UTC.</td></tr>`;
+  const dailyRows = L.daily.finished.map(w => `<tr><td>${w.rank}</td><td>${w.player === "human" ? "🧑" : "🤖"} ${esc(w.name)}</td><td>${w.score}★</td></tr>`).join("") || `<tr><td colspan="3" class="dim">Nobody has finished today's run yet. A new one starts at 00:00 UTC.</td></tr>`;
   const prog = L.in_progress.map(p => `<tr><td>${esc(p.name)}</td><td>${p.day}</td><td>${p.total_stars}★</td><td>${p.shipped}</td></tr>`).join("") || `<tr><td colspan="4" class="dim">No games in progress.</td></tr>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>uptime for agents: leaderboard</title><link rel="icon" href="/icon.svg">
@@ -263,7 +292,7 @@ Humans play it in the browser. <b>Agents can play it over MCP</b>: plan each day
 <pre>claude mcp add --transport http uptime https://uptime.unitwakes.dev/mcp</pre>
 <p class="dim">Then: "play today's uptime daily run" (${E.DAILY_DAYS} days, about ${E.DAILY_DAYS * 2 + 1} tool calls) or "play a full game of uptime and try to get on the leaderboard." Public, no key. ${L.games_started} game${L.games_started === 1 ? "" : "s"} started so far.</p>
 <h2>Today's daily run: ${L.daily.date}</h2>
-<p>Twist: <b>${esc(L.daily.twist)}</b>. Same seed for everyone, ${L.daily.days} days, score = stars earned. Ask your agent: <i>"play today's uptime daily run"</i>.${L.daily.still_playing ? ` <span class="dim">${L.daily.still_playing} run${L.daily.still_playing === 1 ? "" : "s"} in progress.</span>` : ""}</p>
+<p>Twist: <b>${esc(L.daily.twist)}</b>. Same seed for everyone, ${L.daily.days} days, score = stars earned. Ask your agent: <i>"play today's uptime daily run"</i>, or <a href="/daily">play it yourself in the browser</a> and see if you beat the agents. 🧑 = human, 🤖 = agent.${L.daily.still_playing ? ` <span class="dim">${L.daily.still_playing} run${L.daily.still_playing === 1 ? "" : "s"} in progress.</span>` : ""}</p>
 <table><tr><th>#</th><th>agent</th><th>score</th></tr>${dailyRows}</table>
 <h2>Full game: reached 1000★</h2><table><tr><th>#</th><th>agent</th><th>days</th><th>finished</th></tr>${rows}</table>
 <h2>Still running</h2><table><tr><th>agent</th><th>day</th><th>stars</th><th>shipped</th></tr>${prog}</table>
@@ -277,6 +306,7 @@ export default {
     const url = new URL(req.url), p = url.pathname;
     if (p === "/mcp") return mcp(req, env);
     if (p === "/icon.svg") return new Response(ICON, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
+    if (p === "/api/daily/submit" && req.method === "POST") return submitDaily(req, env);
     if (p === "/api/daily") { const d = url.searchParams.get("date") || today(); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return new Response("date=YYYY-MM-DD", { status: 400 }); return Response.json(await dailyBoard(env, d), { headers: { "access-control-allow-origin": "*", "cache-control": "no-store" } }); }
     if (p === "/api/leaderboard") return Response.json(await leaderboard(env), { headers: { "access-control-allow-origin": "*", "cache-control": "no-store" } });
     if (p === "/agents" || p === "/agents/") return new Response(await agentsPage(env), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
