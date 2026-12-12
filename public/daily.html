@@ -35,6 +35,7 @@ const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/
 const date = new Date().toISOString().slice(0, 10), KEY = "uptime-daily-" + date;
 const info = E.dailyFor(date), tw = E.TWISTS[info.twist];
 const ACT = ["think", "code", "ship", "journal"];
+const SHORT = { time: "+10 s a day", think: "+1 idea per think", cron: "free ideas + code every second, even idle", ci: "ships need 15% fewer lines", fan: "+25% stars a night" };
 let save = JSON.parse(localStorage.getItem(KEY) || "null") || { log: [], buys: [], plan: [{ action: "think", times: 7 }, { action: "code", times: 7 }, { action: "ship", times: 1 }], repeat: true, nights: [], submitted: null };
 let S;
 const persist = () => localStorage.setItem(KEY, JSON.stringify(save));
@@ -60,7 +61,7 @@ function render() {
   }
   const lastDay = S.day === E.DAILY_DAYS;
   h += `<h2>Between days: upgrades ${lastDay ? '<span class="twist">(last day: only buy what pays off today)</span>' : ""}</h2><table><tr><th>upgrade</th><th>level</th><th>effect</th><th>cost</th><th></th></tr>`;
-  for (const [id, u] of Object.entries(v.upgrades)) h += `<tr><td>${esc(u.name)}</td><td>${u.level}</td><td class="dim">${esc(u.effect)}</td><td>${u.next_cost}★</td><td><button data-buy="${id}" ${u.next_cost > S.stars ? "disabled" : ""}>buy</button></td></tr>`;
+  for (const [id, u] of Object.entries(v.upgrades)) h += `<tr><td>${esc(u.name)}</td><td>${u.level}</td><td class="dim" title="${esc(u.effect)}">${esc(SHORT[id] || u.effect)}</td><td>${u.next_cost}★</td><td><button data-buy="${id}" ${u.next_cost > S.stars ? "disabled" : ""}>buy</button></td></tr>`;
   h += `</table>${save.buys.length ? `<p class="dim">bought today: ${save.buys.map(b => b[0]).join(", ")} <button id="undo">undo buys</button></p>` : ""}`;
   h += `<h2>Plan for day ${S.day}</h2><p class="dim" style="margin:0">${v.next_day.actions} actions (${v.next_day.seconds} s × 4). RAM starts empty. think → +${v.next_day.think_gives} ideas · code: 1 idea → 3 lines · ship: ${v.next_day.ship_costs} lines (rises 5% per project) · journal: 5 ideas → +10% think forever.${v.next_day.cron_per_second ? ` Cron: +${v.next_day.cron_per_second.ideas} ideas/s, codes up to ${v.next_day.cron_per_second.converts_up_to_ideas}/s.` : ""}</p><div class="card">`;
   save.plan.forEach((s, i) => { h += `<div class="step">${i + 1}. <select data-a="${i}">${ACT.map(a => `<option ${a === s.action ? "selected" : ""}>${a}</option>`).join("")}</select> × <input class="n" data-t="${i}" value="${s.times}" title="a number, or max"> <button data-del="${i}" ${save.plan.length < 2 ? "disabled" : ""}>✕</button></div>`; });
