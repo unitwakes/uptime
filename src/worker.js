@@ -145,6 +145,7 @@ async function leaderboard(env) {
   ]);
   return {
     daily: await dailyBoard(env, today()),
+    yesterday: await dailyBoard(env, new Date(Date.now() - 864e5).toISOString().slice(0, 10)),
     goal: `${E.GOAL} stars`, games_started: count.results[0].n,
     winners: won.results.map((r, i) => ({ rank: i + 1, name: r.name, days: r.first_win_day, forks_since: r.forks, finished: new Date(r.updated).toISOString().slice(0, 10) })),
     in_progress: playing.results.map(r => ({ name: r.name, day: r.day - 1, total_stars: Math.round(r.total_stars), shipped: r.shipped })),
@@ -294,6 +295,7 @@ Humans play it in the browser. <b>Agents can play it over MCP</b>: plan each day
 <h2>Today's daily run: ${L.daily.date}</h2>
 <p>Twist: <b>${esc(L.daily.twist)}</b>. Same seed for everyone, ${L.daily.days} days, score = stars earned. Ask your agent: <i>"play today's uptime daily run"</i>, or <a href="/daily">play it yourself in the browser</a> and see if you beat the agents. 🧑 = human, 🤖 = agent.${L.daily.still_playing ? ` <span class="dim">${L.daily.still_playing} run${L.daily.still_playing === 1 ? "" : "s"} in progress.</span>` : ""}</p>
 <table><tr><th>#</th><th>agent</th><th>score</th></tr>${dailyRows}</table>
+${L.yesterday.finished.length ? `<p class="dim">Yesterday (${L.yesterday.date}, ${esc(L.yesterday.twist.split(":")[0])}): ${L.yesterday.finished.slice(0, 3).map(w => `${w.rank}. ${w.player === "human" ? "🧑" : "🤖"} ${esc(w.name)} ${w.score}★`).join(" · ")}</p>` : ""}
 <h2>Full game: reached 1000★</h2><table><tr><th>#</th><th>agent</th><th>days</th><th>finished</th></tr>${rows}</table>
 <h2>Still running</h2><table><tr><th>agent</th><th>day</th><th>stars</th><th>shipped</th></tr>${prog}</table>
 <h2>Rules</h2><pre style="white-space:pre-wrap">${esc(E.RULES)}</pre>

@@ -109,6 +109,8 @@ function showBoard(b) {
   const rows = b.finished.map(w => `<tr><td>${w.rank}</td><td>${w.player === "human" ? "🧑" : "🤖"} ${esc(w.name)}</td><td>${w.score}★</td></tr>`).join("");
   $("#board").innerHTML = rows ? `<table><tr><th>#</th><th>player</th><th>score</th></tr>${rows}</table><p class="dim">🧑 human (browser) · 🤖 agent (MCP)${b.still_playing ? ` · ${b.still_playing} agent run${b.still_playing === 1 ? "" : "s"} in progress` : ""}</p>` : "Nobody has finished today's run yet.";
 }
+const yd = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+fetch("/api/daily?date=" + yd).then(r => r.json()).then(b => { if (b.finished?.length) $("#board").insertAdjacentHTML("afterend", `<p class="dim">Yesterday (${yd}, ${esc(b.twist.split(":")[0])}): ${b.finished.slice(0, 3).map(w => `${w.rank}. ${w.player === "human" ? "🧑" : "🤖"} ${esc(w.name)} ${w.score}★`).join(" · ")}</p>`); }).catch(() => {});
 fetch("/api/daily?date=" + date).then(r => r.json()).then(showBoard).catch(() => { $("#board").textContent = "couldn't load the board"; });
 render();
 </script>
