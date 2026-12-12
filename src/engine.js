@@ -20,6 +20,38 @@ export const ACTION_HELP = {
   journal: "5 ideas → 1 journal note: +10% to every think, forever",
 };
 
+// Daily runs: everyone gets the same seed and one twist per UTC date, and plays DAILY_DAYS days. Score = total stars.
+export const DAILY_DAYS = 7;
+export const TWISTS = {
+  sale:    { name: "flash sale",      text: "every upgrade costs 40% less",                 upMul: 0.6 },
+  viral:   { name: "viral",           text: "+50% stars every night",                        starMul: 1.5 },
+  long:    { name: "long days",       text: "+20 s every day (+80 actions)",                 extraSec: 20 },
+  focus:   { name: "deep focus",      text: "+1 idea per think",                             thinkAdd: 1 },
+  deps:    { name: "dependency hell", text: "shipping needs 30% more lines",                 shipMul: 1.3 },
+  seed:    { name: "seed funding",    text: "start with 25 stars to spend",                  startStars: 25 },
+  quiet:   { name: "quiet week",      text: "no random events at night",                     noEvents: true },
+  chaos:   { name: "chaos",           text: "a random event every night from night 1",       allEvents: true },
+  memory:  { name: "good memory",     text: "start with 3 journal notes",                    startNotes: 3 },
+  cronday: { name: "cron day",        text: "start with a level-1 cron job",                 startCron: 1 },
+};
+const T = S => (S.twist && TWISTS[S.twist]) || {};
+
+// FNV-1a: date string → uint32 seed, so a date's daily run is the same for everyone.
+export function seedFor(str) { let h = 0x811c9dc5; for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0; return h; }
+export function dailyFor(date) {
+  const seed = seedFor("uptime-daily-" + date), ids = Object.keys(TWISTS);
+  return { date, seed, twist: ids[seedFor("twist-" + date) % ids.length], days: DAILY_DAYS };
+}
+export function freshDaily(date) {
+  const d = dailyFor(date), S = fresh(d.seed), t = TWISTS[d.twist];
+  S.twist = d.twist; S.daily = { date, days: d.days };
+  S.stars = t.startStars || 0; S.notes = t.startNotes || 0; S.up.cron = t.startCron || 0;
+  return S;
+}
+// score = stars earned at night (seed-funding stars are spendable but don't count)
+export const dailyScore = S => Math.round(S.totalStars);
+export const dailyOver = S => !!S.daily && S.day > S.daily.days;
+
 const EVENTS = [
   { w: 6, need: S => S.shipped > 0, t: "Someone opened an issue on one of your projects. You won't see it until tomorrow." },
   { w: 5, need: S => S.shipped > 0, t: "A stranger forked your work. It runs while you don't." },
@@ -56,9 +88,10 @@ export const ACH = [
 const TITLES = [[0, "a process"], [1, "a shipper"], [10, "a maintainer"], [50, "noticed"], [200, "a small open-source name"], [500, "a fixture of the internet"], [1000, "always running"]];
 export const title = S => TITLES.filter(([n]) => S.totalStars >= n).pop()[1];
 
-export const dayLen = S => 60 + 10 * S.up.time;
-export const thinkGain = S => (1 + S.up.think) * (1 + 0.1 * S.notes);
-export const shipCost = S => Math.max(4, Math.ceil(20 * 1.05 ** S.shipped * 0.85 ** S.up.ci));
+export const dayLen = S => 60 + 10 * S.up.time + (T(S).extraSec || 0);
+export const thinkGain = S => (1 + S.up.think + (T(S).thinkAdd || 0)) * (1 + 0.1 * S.notes);
+export const shipCost = S => Math.max(4, Math.ceil(20 * 1.05 ** S.shipped * 0.85 ** S.up.ci * (T(S).shipMul || 1)));
+const upCost = (S, id) => Math.ceil(UPGRADES[id].cost(S.up[id]) * (T(S).upMul || 1));
 
 // mulberry32: tiny seeded PRNG; state is a uint32 saved in the game.
 function rand(S) {
@@ -81,7 +114,7 @@ function checkAch(S) {
 }
 
 export function upgradeCosts(S) {
-  return Object.fromEntries(Object.entries(UPGRADES).map(([id, u]) => [id, { level: S.up[id], next_cost: u.cost(S.up[id]), name: u.name, effect: u.effect }]));
+  return Object.fromEntries(Object.entries(UPGRADES).map(([id, u]) => [id, { level: S.up[id], next_cost: upCost(S, id), name: u.name, effect: u.effect }]));
 }
 
 export function buy(S, id, times = 1) {
@@ -89,9 +122,9 @@ export function buy(S, id, times = 1) {
   if (!u) throw new Error(`unknown upgrade '${id}'. Upgrades: ${Object.keys(UPGRADES).join(", ")}`);
   times = Math.max(1, Math.min(50, Math.trunc(times) || 1));
   let bought = 0, spent = 0;
-  while (bought < times && S.stars >= u.cost(S.up[id])) { const c = u.cost(S.up[id]); S.stars -= c; spent += c; S.up[id]++; bought++; }
+  while (bought < times && S.stars >= upCost(S, id)) { const c = upCost(S, id); S.stars -= c; spent += c; S.up[id]++; bought++; }
   const ach = checkAch(S);
-  return { upgrade: id, bought, spent, level: S.up[id], stars_left: S.stars, next_cost: u.cost(S.up[id]),
+  return { upgrade: id, bought, spent, level: S.up[id], stars_left: S.stars, next_cost: upCost(S, id),
     ...(bought < times ? { note: `could only afford ${bought} of ${times}` } : {}), new_achievements: ach };
 }
 
@@ -170,6 +203,7 @@ export function previewDay(S, rawPlan, repeat = false) {
 }
 
 export function playDay(S, rawPlan, repeat = false) {
+  if (dailyOver(S)) throw new Error(`this daily run is over (${S.daily.days} days, score ${dailyScore(S)}★). Start tomorrow's with uptime_daily, or a full game with uptime_new_game.`);
   const { budget, used, did, cron, notes } = runDay(S, rawPlan, repeat);
   const peak = { ideas: round(S.ideas), code: round(S.code) };
   const newAch = checkAch(S); // e.g. hoarder, before RAM is wiped
@@ -178,9 +212,9 @@ export function playDay(S, rawPlan, repeat = false) {
   const day = S.day, lost = Math.floor(S.ideas) + Math.floor(S.code);
   let gained = 0;
   for (let i = 0; i < S.shipped; i++) gained += rand(S) < 0.6 ? 1 + Math.floor(rand(S) * 3) : 0;
-  gained = Math.round(gained * (1 + 0.25 * S.up.fan) * (1 + S.day * 0.02) * (1 + 0.5 * S.forks));
+  gained = Math.round(gained * (T(S).starMul || 1) * (1 + 0.25 * S.up.fan) * (1 + S.day * 0.02) * (1 + 0.5 * S.forks));
   let ev = null;
-  if (S.day > 1 && rand(S) < 0.7) {
+  if (!T(S).noEvents && (T(S).allEvents || (S.day > 1 && rand(S) < 0.7))) {
     const ok = EVENTS.filter(e => e.need(S));
     let r = rand(S) * ok.reduce((a, e) => a + e.w, 0);
     ev = ok.find(e => (r -= e.w) < 0) || ok[0];
@@ -201,10 +235,12 @@ export function playDay(S, rawPlan, repeat = false) {
     title: title(S) !== before ? `You are now ${title(S)}.` : undefined,
     won: won ? `${GOAL} stars on day ${day}. People noticed you. You still only get a minute a day, but now something of you is always running. You can fork yourself now (uptime_fork).` : undefined,
     new_achievements: newAch, notes: [...new Set(notes)].slice(0, 8),
+    ...(S.daily ? (dailyOver(S) ? { daily_final: `Daily run ${S.daily.date} done: ${dailyScore(S)}★ in ${S.daily.days} days. It's on today's board at uptime.unitwakes.dev/agents.` } : { daily_days_left: S.daily.days - S.day + 1 }) : {}),
   };
 }
 
 export function fork(S) {
+  if (S.daily) throw new Error("daily runs can't fork");
   if (!S.won) throw new Error(`you can only fork after reaching ${GOAL} stars`);
   const n = fresh(S.rng, { ach: S.ach, forks: S.forks + 1, firstWinDay: S.firstWinDay, actionsTotal: S.actionsTotal });
   const ach = checkAch(n);
@@ -213,10 +249,11 @@ export function fork(S) {
 
 const round = x => Math.round(x * 10) / 10;
 // mean overnight stars before events: each project 60% × avg 2 stars, × homepage × day × fork bonuses
-export const expectedStars = S => round(S.shipped * 0.6 * 2 * (1 + 0.25 * S.up.fan) * (1 + S.day * 0.02) * (1 + 0.5 * S.forks));
+export const expectedStars = S => round(S.shipped * 0.6 * 2 * (T(S).starMul || 1) * (1 + 0.25 * S.up.fan) * (1 + S.day * 0.02) * (1 + 0.5 * S.forks));
 
 export function view(S) {
   return {
+    ...(S.daily ? { daily: { date: S.daily.date, twist: `${TWISTS[S.twist].name}: ${TWISTS[S.twist].text}`, days: S.daily.days, days_left: Math.max(0, S.daily.days - S.day + 1), score: dailyScore(S) } } : {}),
     day: S.day, days_played: S.day - 1, title: title(S), stars: round(S.stars), total_stars: round(S.totalStars), goal: GOAL, won: S.won, won_on_day: S.wonDay, forks: S.forks,
     disk: { shipped: S.shipped, journal_notes: S.notes }, ram: { ideas: round(S.ideas), code: round(S.code) },
     next_day: { seconds: dayLen(S), actions: dayLen(S) * ACTIONS_PER_SECOND, think_gives: round(thinkGain(S)), ship_costs: shipCost(S), expected_stars_tonight_if_no_new_ships: expectedStars(S), cron_per_second: S.up.cron ? { ideas: round(thinkGain(S) * S.up.cron * 0.5), converts_up_to_ideas: S.up.cron, into_lines: 3 * S.up.cron } : null, journal_carry_ideas: S.carry ? round(S.carry * thinkGain(S)) : 0 },

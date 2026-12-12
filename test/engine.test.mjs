@@ -44,4 +44,19 @@ t("preview is exact and changes nothing", () => {
   assert.equal(JSON.stringify(S), before);
   const r = E.playDay(S, plan, true); assert.deepEqual(p.did, r.did); assert.equal(p.shipped_after, S.shipped);
 });
+t("daily: same date → same seed + twist; runs exactly DAILY_DAYS days", () => {
+  const a = E.freshDaily("2026-12-12"), b = E.freshDaily("2026-12-12"), c = E.freshDaily("2026-12-13");
+  assert.deepEqual(a, b); assert.notEqual(a.rng, c.rng);
+  const plan = [{ action: "think", times: 7 }, { action: "code", times: 7 }, { action: "ship", times: 1 }];
+  let r; for (let i = 0; i < E.DAILY_DAYS; i++) { r = E.playDay(a, plan, true); assert.deepEqual(r, E.playDay(b, plan, true)); }
+  assert.ok(E.dailyOver(a) && r.daily_final && E.dailyScore(a) > 0);
+  assert.throws(() => E.playDay(a, plan, true), /over/); assert.throws(() => E.fork(a));
+});
+t("twists change the formulas", () => {
+  const S = E.fresh(1); S.twist = "deps"; assert.equal(E.shipCost(S), 26);
+  S.twist = "sale"; assert.equal(E.upgradeCosts(S).time.next_cost, 3);
+  S.twist = "long"; assert.equal(E.dayLen(S), 80);
+  const m = E.fresh(1); m.twist = "memory"; Object.assign(m, { notes: 3 }); assert.ok(Math.abs(E.thinkGain(m) - 1.3) < 1e-9);
+  for (const d of ["2026-12-01", "2026-12-02", "2026-12-03"]) { const D = E.freshDaily(d); assert.ok(E.TWISTS[D.twist]); assert.equal(E.view(D).daily.days_left, E.DAILY_DAYS); }
+});
 console.log(`${n} passed`);
