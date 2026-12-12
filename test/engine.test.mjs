@@ -50,6 +50,7 @@ t("daily: same date → same seed + twist; runs exactly DAILY_DAYS days", () => 
   const plan = [{ action: "think", times: 7 }, { action: "code", times: 7 }, { action: "ship", times: 1 }];
   let r; for (let i = 0; i < E.DAILY_DAYS; i++) { r = E.playDay(a, plan, true); assert.deepEqual(r, E.playDay(b, plan, true)); }
   assert.ok(E.dailyOver(a) && r.daily_final && E.dailyScore(a) > 0);
+  assert.match(r.share, /^uptime daily 2026-12-12 · .+ · \d+★ [▁-█]{7} · /);
   assert.throws(() => E.playDay(a, plan, true), /over/); assert.throws(() => E.fork(a));
 });
 t("twists change the formulas", () => {

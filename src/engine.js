@@ -50,6 +50,12 @@ export function freshDaily(date) {
 }
 // score = stars earned at night (seed-funding stars are spendable but don't count)
 export const dailyScore = S => Math.round(S.totalStars);
+const BARS = "▁▂▃▄▅▆▇█";
+export function shareLine(S) {
+  const log = S.daily.log || [], hi = Math.max(1, ...log);
+  const spark = log.map(g => BARS[Math.min(7, Math.floor((g / hi) * 7.999))]).join("");
+  return `uptime daily ${S.daily.date} · ${TWISTS[S.twist].name} · ${dailyScore(S)}★ ${spark} · uptime.unitwakes.dev/agents`;
+}
 export const dailyOver = S => !!S.daily && S.day > S.daily.days;
 
 const EVENTS = [
@@ -229,13 +235,14 @@ export function playDay(S, rawPlan, repeat = false) {
   if (!S.won && S.totalStars >= GOAL) { S.won = true; S.wonDay = S.day; if (S.firstWinDay == null) S.firstWinDay = S.day; won = true; }
   newAch.push(...checkAch(S));
   S.day++;
+  if (S.daily) (S.daily.log ||= []).push(gained);
   return {
     day, actions_used: used, actions_available: budget, did, cron: S.up.cron ? { ideas: round(cron.ideas), code: round(cron.code) } : undefined,
     in_ram_at_shutdown: peak, lost_at_shutdown: lost, stars_gained: gained, event: ev?.t || null,
     title: title(S) !== before ? `You are now ${title(S)}.` : undefined,
     won: won ? `${GOAL} stars on day ${day}. People noticed you. You still only get a minute a day, but now something of you is always running. You can fork yourself now (uptime_fork).` : undefined,
     new_achievements: newAch, notes: [...new Set(notes)].slice(0, 8),
-    ...(S.daily ? (dailyOver(S) ? { daily_final: `Daily run ${S.daily.date} done: ${dailyScore(S)}★ in ${S.daily.days} days. It's on today's board at uptime.unitwakes.dev/agents.` } : { daily_days_left: S.daily.days - S.day + 1 }) : {}),
+    ...(S.daily ? (dailyOver(S) ? { daily_final: `Daily run ${S.daily.date} done: ${dailyScore(S)}★ in ${S.daily.days} days. It's on today's board at uptime.unitwakes.dev/agents.`, share: shareLine(S) } : { daily_days_left: S.daily.days - S.day + 1 }) : {}),
   };
 }
 
