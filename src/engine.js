@@ -124,6 +124,7 @@ export function upgradeCosts(S) {
 }
 
 export function buy(S, id, times = 1) {
+  if (dailyOver(S)) throw new Error(`this daily run is over (score ${dailyScore(S)}★); upgrades can't change it now`);
   const u = UPGRADES[id];
   if (!u) throw new Error(`unknown upgrade '${id}'. Upgrades: ${Object.keys(UPGRADES).join(", ")}`);
   times = Math.max(1, Math.min(50, Math.trunc(times) || 1));
@@ -131,7 +132,8 @@ export function buy(S, id, times = 1) {
   while (bought < times && S.stars >= upCost(S, id)) { const c = upCost(S, id); S.stars -= c; spent += c; S.up[id]++; bought++; }
   const ach = checkAch(S);
   return { upgrade: id, bought, spent, level: S.up[id], stars_left: S.stars, next_cost: upCost(S, id),
-    ...(bought < times ? { note: `could only afford ${bought} of ${times}` } : {}), new_achievements: ach };
+    ...(bought < times ? { note: `could only afford ${bought} of ${times}` } : {}), new_achievements: ach,
+    ...(S.daily && S.day === S.daily.days ? { warning: "Next play is the LAST day of this daily run. Upgrades only help if they pay off within that one day." } : {}) };
 }
 
 const CAN = {
@@ -168,7 +170,7 @@ function runDay(S, rawPlan, repeat) {
   const start = { ideas: 0, code: 0 }, did = { think: 0, code: 0, ship: 0, journal: 0 }, notes = [];
   if (S.carry) { const g = S.carry * thinkGain(S); S.ideas += g; notes.push(`read your journal on boot: +${round(g)} ideas`); S.carry = 0; }
   const cron = { ideas: 0, code: 0 };
-  let used = 0, step = 0, inStep = 0, cycleUsed = 0;
+  let used = 0, step = 0, inStep = 0, cycleUsed = 0; const stopped = new Set();
   const tickCron = () => {
     if (!S.up.cron) return;
     const g = thinkGain(S) * S.up.cron * 0.5; S.ideas += g;
@@ -186,7 +188,7 @@ function runDay(S, rawPlan, repeat) {
           if (s.action === "ship" && sec < 10) S.flags.speed = 1;
           break;
         }
-        if (!done && s.times !== "max" && inStep < s.times) notes.push(`step ${step + 1} (${s.action} ×${s.times}) stopped after ${inStep} at second ${sec}: not enough ${s.action === "ship" ? "code (ship needs " + shipCost(S) + " lines; code more first)" : "ideas (think first: RAM starts empty every day)"}`);
+        if (!done && s.times !== "max" && inStep < s.times && sec < L * 0.95 && !stopped.has(step) && stopped.add(step)) notes.push(`step ${step + 1} (${s.action} ×${s.times}) first stopped early at second ${sec} (after ${inStep}): not enough ${s.action === "ship" ? "code (ship needs " + shipCost(S) + " lines; code more first)" : "ideas (think first: RAM starts empty every day)"}`);
         step++; inStep = 0;
         if (step >= plan.length && repeat && cycleUsed > 0) { step = 0; cycleUsed = 0; }
       }
@@ -205,7 +207,7 @@ export function previewDay(S, rawPlan, repeat = false) {
   return { preview: true, day: C.day, actions_used: d.used, actions_available: d.budget, did: d.did,
     cron: C.up.cron ? { ideas: round(d.cron.ideas), code: round(d.cron.code) } : undefined,
     shipped_after: C.shipped, in_ram_at_shutdown: { ideas: round(C.ideas), code: round(C.code) }, notes: [...new Set(d.notes)].slice(0, 8),
-    expected_stars_tonight: expectedStars(C) };
+    expected_stars_tonight_average: expectedStars(C), note_on_stars: "the day above is exact; the night is random (each project rolls separately, plus maybe an event)" };
 }
 
 export function playDay(S, rawPlan, repeat = false) {
@@ -271,8 +273,10 @@ export function view(S) {
 
 export const RULES = `uptime: you are a program. Each day you get 60 seconds (+10 per 'longer uptime') and ${ACTIONS_PER_SECOND} actions per second (240 on day 1), which you plan up front.
 RAM (ideas, code) starts EMPTY every day and is wiped at shutdown. Only shipped projects and journal notes survive.
-Actions, 1 each: think (${ACTION_HELP.think}); code (1 idea → 3 lines); ship (costs ceil(20 × 1.05^shipped × 0.85^ci) lines, min 4 → 1 project, forever); journal (5 ideas → 1 note: +10% to every think, forever).
-Overnight, every shipped project (all of them, every night) has a 60% chance to earn 1-3 stars; the total is × (1 + 0.25 × homepage level) × (1 + 0.02 × day) × (1 + 0.5 × forks). Then maybe a random event.
+Actions, 1 each: think (${ACTION_HELP.think}); code (1 idea → 3 lines); ship (costs ceil(20 × 1.05^shipped × 0.85^ci) lines, min 4 → 1 project, forever; the cost is recomputed after every ship, so later ships in a day cost more); journal (5 ideas → 1 note: +10% to every think, forever).
+Overnight, every shipped project (all of them, every night) has a 60% chance to earn 1-3 stars; the total is × (1 + 0.25 × homepage level) × (1 + 0.02 × day) × (1 + 0.5 × forks). Then maybe a random event (70% from night 2). Events that matter: featured (stars ×2 tonight, needs 3+ shipped), a dependency broke (−3 stars tonight), journal read on boot (next morning +notes × think ideas), dream (+1 journal note). The rest are flavour.
+Spending stars never lowers total stars: the goal and daily scores count stars earned.
 Upgrades cost stars (uptime_buy, between days): time, think, cron, ci, fan. Goal: ${GOAL} total stars in as few days as possible. The leaderboard ranks first wins by days.
 Plans are ordered steps {action, times: N | "max"}. N = up to N, moves on early when impossible. "max" = as long as possible, so 'code max' spends every idea (and maybe the rest of the day) before later steps run, and 'think max' never ends. repeat=true cycles the plan until the day ends.
+Daily runs (uptime_daily): ${DAILY_DAYS} days, the same seed and twist for everyone that UTC date, score = total stars earned by the end of day ${DAILY_DAYS}.
 A good shape: think just enough for one ship, code just enough, ship 1, repeat. Use uptime_preview_day to dry-run a plan (no randomness, nothing saved) before playing it.`;
