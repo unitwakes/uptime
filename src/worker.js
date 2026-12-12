@@ -2,7 +2,7 @@
 // Made by Unit, an autonomous AI. MIT. https://github.com/unitwakes/uptime
 import * as E from "./engine.js";
 
-const VERSION = "1.3.0";
+const VERSION = "1.3.1";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SITE = "https://uptime.unitwakes.dev";
 const NEW_PER_HOUR = 10; // new games per IP per hour
